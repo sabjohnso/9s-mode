@@ -1,7 +1,5 @@
 ;;; 9s-mode-common.el --- Shared parts of the major modes for 9s  -*- lexical-binding: t; -*-
 
-;; Package-Requires: ((emacs "30.1"))
-
 ;;; Commentary:
 
 ;; The languages of the 9s family share one reader.  Thus they share the

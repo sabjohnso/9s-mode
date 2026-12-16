@@ -1,5 +1,9 @@
 ;;; 9s.el --- Major modes for the 9s language family  -*- lexical-binding: t; -*-
 
+;; Version: 0.1.0
+;; Package-Requires: ((emacs "30.1"))
+;; Keywords: languages
+
 ;;; Commentary:
 
 ;; This file is the entry point of the 9s modes.  Require `9s' to get

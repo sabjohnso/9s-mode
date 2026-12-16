@@ -9,6 +9,7 @@
 ;;; Code:
 
 (require 'ert)
+(require 'package)
 
 (defconst 9s-entry-test-directory
   (file-name-directory
@@ -44,6 +45,17 @@
                                             #'string-match))
                            '("a.9sasm" "a.9score")))
                  '(9s-asm-mode 9s-core-mode))))
+
+(ert-deftest 9s-entry/package-headers-name-the-version-emacs-and-keywords ()
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name "9s.el" 9s-entry-test-directory))
+    (let ((package (package-buffer-info)))
+      (should (equal (list (package-desc-name package)
+                           (package-desc-version package)
+                           (package-desc-reqs package)
+                           (alist-get :keywords
+                                      (package-desc-extras package)))
+                     '(9s (0 1 0) ((emacs (30 1))) ("languages")))))))
 
 (provide '9s-test)
 ;;; 9s-test.el ends here
