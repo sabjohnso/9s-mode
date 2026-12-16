@@ -238,8 +238,8 @@ LANGUAGE is a `9s-language'."
   (setq-local indent-line-function #'9s-mode-common-indent-line)
   (setq-local indent-tabs-mode nil)
   (setq-local imenu-generic-expression (9s-language-imenu language))
-  (when (9s-mode-common--reduce-for-long-lines-p)
-    (9s-mode-common--reduce-for-long-lines)))
+  (when (funcall so-long-predicate)
+    (9s-mode-common--handle-long-lines)))
 
 ;;;; Buffers with long lines
 
@@ -248,15 +248,33 @@ LANGUAGE is a `9s-language'."
 ;; buffer the mode keeps the syntax table and the comment commands, and
 ;; it turns off the features that scan the line.  When so-long itself
 ;; controls the buffer, the action that the user selects applies, and
-;; the mode does nothing more.
+;; the mode does nothing more.  The user option `so-long-predicate'
+;; decides if a line is too long.
 
-(defun 9s-mode-common--reduce-for-long-lines-p ()
-  "Return non-nil when the mode must reduce its features.
-That is when the current buffer has a line that is too long, and
-so-long does not control the buffer.  The predicate for the length is
-the user option `so-long-predicate'."
-  (and (not (9s-mode-common--so-long-in-control-p))
-       (funcall so-long-predicate)))
+(defun 9s-mode-common--handle-long-lines ()
+  "Reduce the features of a buffer with long lines, if so-long does not.
+When the user stops so-long for this file, keep all the features, but
+show a warning."
+  (cond ((9s-mode-common--so-long-inhibited-p)
+         (9s-mode-common--warn-about-full-features))
+        ((not (9s-mode-common--so-long-in-control-p))
+         (9s-mode-common--reduce-for-long-lines))))
+
+(defun 9s-mode-common--so-long-inhibited-p ()
+  "Return non-nil when the user stopped so-long for the current file.
+For example, the user option `so-long-file-local-mode-function' is
+`so-long-inhibit', and the file gives its mode in a file-local
+variable.  The variable `so-long--inhibited' is internal to so-long,
+but no public interface gives this information.  If so-long removes
+it, this function returns nil."
+  (and (bound-and-true-p so-long--set-auto-mode)
+       (bound-and-true-p so-long--inhibited)))
+
+(defun 9s-mode-common--warn-about-full-features ()
+  "Show a warning that all features stay on in a buffer with long lines."
+  (message "Warning: %s: this buffer has very long lines, but so-long \
+is stopped for this file; all features stay on, and Emacs can be slow"
+           major-mode))
 
 (defun 9s-mode-common--so-long-in-control-p ()
   "Return non-nil when so-long controls the mode of the current buffer.
