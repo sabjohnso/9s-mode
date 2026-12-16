@@ -6,6 +6,7 @@ SOURCES := 9s-mode-common.el 9s-core-mode.el 9s-asm-mode.el
 
 test:
 	$(EMACS) --batch -Q -L . -L test \
+	  --eval "(setq load-prefer-newer t)" \
 	  $(foreach t,$(TESTS),-l $(t)) \
 	  -f ert-run-tests-batch-and-exit
 

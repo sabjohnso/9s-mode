@@ -1,5 +1,7 @@
 ;;; 9s-mode-common.el --- Shared parts of the major modes for 9s  -*- lexical-binding: t; -*-
 
+;; Package-Requires: ((emacs "30.1"))
+
 ;;; Commentary:
 
 ;; The languages of the 9s family share one reader.  Thus they share the
@@ -238,27 +240,43 @@ LANGUAGE is a `9s-language'."
   (setq-local indent-line-function #'9s-mode-common-indent-line)
   (setq-local indent-tabs-mode nil)
   (setq-local imenu-generic-expression (9s-language-imenu language))
-  (when (funcall so-long-predicate)
-    (9s-mode-common--handle-long-lines)))
+  (9s-mode-common--handle-long-lines))
 
 ;;;; Buffers with long lines
 
 ;; A very long line, for example in a generated file, makes the
 ;; display, font lock, imenu and other features very slow.  In such a
 ;; buffer the mode keeps the syntax table and the comment commands, and
-;; it turns off the features that scan the line.  When so-long itself
-;; controls the buffer, the action that the user selects applies, and
-;; the mode does nothing more.  The user option `so-long-predicate'
-;; decides if a line is too long.
+;; it turns off the features that scan the line.  The user option
+;; `so-long-predicate' decides if a line is too long.  There are two
+;; exceptions:
+;; - When so-long itself controls the buffer, the action that the user
+;;   selects applies, and the mode does nothing more.
+;; - When the user stops so-long for the file, for example with a
+;;   file-local mode and `so-long-inhibit', the mode keeps all its
+;;   features, as the user selected.  It shows a warning in *Messages*.
 
 (defun 9s-mode-common--handle-long-lines ()
   "Reduce the features of a buffer with long lines, if so-long does not.
 When the user stops so-long for this file, keep all the features, but
-show a warning."
-  (cond ((9s-mode-common--so-long-inhibited-p)
-         (9s-mode-common--warn-about-full-features))
-        ((not (9s-mode-common--so-long-in-control-p))
-         (9s-mode-common--reduce-for-long-lines))))
+show a warning.  This also applies when the mode is not one of
+`so-long-target-modes'."
+  (when (funcall so-long-predicate)
+    (pcase (9s-mode-common--long-line-owner)
+      ('user (9s-mode-common--warn-about-full-features))
+      ('mode (9s-mode-common--reduce-for-long-lines)))))
+
+(defun 9s-mode-common--long-line-owner ()
+  "Return the owner of the decision about the long lines of the buffer.
+The value is one of these symbols:
+- `user': the user stopped so-long for the file.
+- `so-long': so-long controls the mode of the buffer.
+- `mode': the major mode must reduce its features itself.
+The order of the checks is part of the decision.  A buffer where the
+user stopped so-long is never under the control of so-long."
+  (cond ((9s-mode-common--so-long-inhibited-p) 'user)
+        ((9s-mode-common--so-long-in-control-p) 'so-long)
+        (t 'mode)))
 
 (defun 9s-mode-common--so-long-inhibited-p ()
   "Return non-nil when the user stopped so-long for the current file.
@@ -278,10 +296,13 @@ is stopped for this file; all features stay on, and Emacs can be slow"
 
 (defun 9s-mode-common--so-long-in-control-p ()
   "Return non-nil when so-long controls the mode of the current buffer.
-That is in two cases:
-- So-long will act on the buffer.  So-long acts only when
-  `global-so-long-mode' is on, when the function `set-auto-mode'
-  selects the mode, and when the mode is one of `so-long-target-modes'.
+The caller must first examine `9s-mode-common--so-long-inhibited-p',
+because this function does not.  That is in two cases:
+- So-long will act on the buffer.  So-long acts only when the function
+  `set-auto-mode' selects the mode, and when the mode is one of
+  `so-long-target-modes'.  So-long acts through `set-auto-mode' only
+  while `global-so-long-mode' is on, so this function does not examine
+  that mode.
 - So-long starts the mode itself, for example when the command
   `so-long-revert' gives back the original major mode.
 The variables `so-long--set-auto-mode' and `so-long--calling' are
@@ -289,10 +310,9 @@ internal to so-long, but no public interface gives this information.
 If so-long removes them, this function returns nil, and the mode
 reduces its features itself."
   (or (bound-and-true-p so-long--calling)
-      (and (bound-and-true-p global-so-long-mode)
-           (bound-and-true-p so-long--set-auto-mode)
+      (and (bound-and-true-p so-long--set-auto-mode)
            (or (eq so-long-target-modes t)
-               (apply #'derived-mode-p so-long-target-modes)))))
+               (derived-mode-p so-long-target-modes)))))
 
 (defun 9s-mode-common--reduce-for-long-lines ()
   "Turn off the features of the mode that are slow on long lines.

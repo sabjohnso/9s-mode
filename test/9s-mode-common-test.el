@@ -12,6 +12,7 @@
 (require '9s-asm-mode)
 (require '9s-core-mode)
 (require 'so-long)
+(require 'display-line-numbers)
 
 (defconst 9s-common-test-modes '(9s-asm-mode 9s-core-mode)
   "The modes that share the parts under test.")
@@ -60,13 +61,17 @@ and the second line has two columns of indentation."
 ;; The test uses `display-line-numbers-mode', because `font-lock-mode'
 ;; does not turn on in a batch session.
 (ert-deftest 9s-mode-common/long-line-turns-off-a-global-minor-mode ()
-  (add-hook 'after-change-major-mode-hook #'display-line-numbers-mode)
-  (unwind-protect
-      (dolist (mode 9s-common-test-modes)
-        (9s-test-with-mode-buffer mode (9s-common-test-long-line-text)
-          (should (equal (cons mode display-line-numbers-mode)
-                         (cons mode nil)))))
-    (remove-hook 'after-change-major-mode-hook #'display-line-numbers-mode)))
+  (let ((in-hook-before (memq #'display-line-numbers-mode
+                              (default-value 'after-change-major-mode-hook))))
+    (add-hook 'after-change-major-mode-hook #'display-line-numbers-mode)
+    (unwind-protect
+        (dolist (mode 9s-common-test-modes)
+          (9s-test-with-mode-buffer mode (9s-common-test-long-line-text)
+            (should (equal (cons mode display-line-numbers-mode)
+                           (cons mode nil)))))
+      (unless in-hook-before
+        (remove-hook 'after-change-major-mode-hook
+                     #'display-line-numbers-mode)))))
 
 (ert-deftest 9s-mode-common/long-line-gives-an-empty-imenu-index ()
   (dolist (mode 9s-common-test-modes)
@@ -109,8 +114,21 @@ The function `set-auto-mode' selects the mode, as when Emacs opens FILE."
        (setq buffer-file-name nil))
      ,@body))
 
-(defconst 9s-common-test-files '("long.9sasm" "long.9score")
-  "File names that select each mode under test.")
+(defconst 9s-common-test-mode-cases
+  '(("long.9sasm" 9s-asm-mode "9s-asm")
+    ("long.9score" 9s-core-mode "9s-core"))
+  "The cases for each mode under test.
+Each case has a file name that selects the mode, the mode, and the
+name of the mode in a file-local `mode' variable.")
+
+(defun 9s-common-test-file-local-mode-texts (name)
+  "Return texts with a long line that give the mode NAME in the file.
+One text gives the mode in the first line, and the other gives it in
+a `Local Variables' list at the end."
+  (list (concat ";; -*- mode: " name " -*-\n"
+                (9s-common-test-long-line-text))
+        (concat (9s-common-test-long-line-text)
+                ";; Local Variables:\n;; mode: " name "\n;; End:\n")))
 
 (ert-deftest 9s-mode-common/global-so-long-test-keeps-the-old-state ()
   (let ((session-state (if global-so-long-mode 1 -1)))
@@ -123,20 +141,15 @@ The function `set-auto-mode' selects the mode, as when Emacs opens FILE."
       (global-so-long-mode session-state))))
 
 ;; The default `so-long-action' changes the major mode to `so-long-mode'.
+;; The value t of `so-long-target-modes' selects all modes.
 (ert-deftest 9s-mode-common/global-so-long-mode-applies-the-user-action ()
   (9s-common-test-with-global-so-long
-    (dolist (file 9s-common-test-files)
-      (9s-common-test-with-file-buffer file (9s-common-test-long-line-text)
-        (should (equal (cons file major-mode)
-                       (cons file 'so-long-mode)))))))
-
-(ert-deftest 9s-mode-common/global-so-long-mode-with-all-targets-applies-the-user-action ()
-  (9s-common-test-with-global-so-long
-    (let ((so-long-target-modes t))
-      (dolist (file 9s-common-test-files)
-        (9s-common-test-with-file-buffer file (9s-common-test-long-line-text)
-          (should (equal (cons file major-mode)
-                         (cons file 'so-long-mode))))))))
+    (dolist (targets (list (default-value 'so-long-target-modes) t))
+      (let ((so-long-target-modes targets))
+        (pcase-dolist (`(,file . ,_) 9s-common-test-mode-cases)
+          (9s-common-test-with-file-buffer file (9s-common-test-long-line-text)
+            (should (equal (list targets file major-mode)
+                           (list targets file 'so-long-mode)))))))))
 
 ;; So-long acts only through `set-auto-mode'.  Thus a direct call of
 ;; the mode must reduce the features itself.
@@ -149,63 +162,71 @@ The function `set-auto-mode' selects the mode, as when Emacs opens FILE."
 
 (ert-deftest 9s-mode-common/so-long-revert-gives-back-the-full-mode ()
   (9s-common-test-with-global-so-long
-    (dolist (file 9s-common-test-files)
+    (pcase-dolist (`(,file ,mode . ,_) 9s-common-test-mode-cases)
       (9s-common-test-with-file-buffer file (9s-common-test-long-line-text)
         (so-long-revert)
-        (should (equal (list file (derived-mode-p '9s-asm-mode '9s-core-mode)
+        (should (equal (list file major-mode
                              (bound-and-true-p so-long-minor-mode))
-                       (list file major-mode nil)))))))
+                       (list file mode nil)))))))
 
-(defun 9s-common-test-messages-since (start)
-  "Return the text that the *Messages* buffer got after position START."
+(defun 9s-common-test-messages-marker ()
+  "Return a marker at the end of the *Messages* buffer.
+A marker stays at the same text when Emacs deletes old lines."
   (with-current-buffer (messages-buffer)
-    (buffer-substring-no-properties start (point-max))))
+    (copy-marker (point-max))))
 
-(defun 9s-common-test-messages-end ()
-  "Return the end position of the *Messages* buffer."
-  (with-current-buffer (messages-buffer) (point-max)))
+(defun 9s-common-test-messages-since (marker)
+  "Return the text that the *Messages* buffer got after MARKER."
+  (with-current-buffer (messages-buffer)
+    (buffer-substring-no-properties marker (point-max))))
+
+(defun 9s-common-test-warning-since-p (marker)
+  "Return t when *Messages* got the long-line warning after MARKER."
+  (and (string-match-p "Warning: .*very long lines"
+                       (9s-common-test-messages-since marker))
+       t))
 
 ;; With `so-long-inhibit', a file-local mode stops so-long.  The mode
 ;; then keeps all its features, as the user selected, and it shows a
-;; warning in *Messages*.
+;; warning in *Messages*.  This applies also when the mode is not one
+;; of `so-long-target-modes'.
 (ert-deftest 9s-mode-common/so-long-inhibit-keeps-the-features-with-a-warning ()
   (9s-common-test-with-global-so-long
     (let ((so-long-file-local-mode-function #'so-long-inhibit))
-      (dolist (case '(("long.9sasm" . "9s-asm") ("long.9score" . "9s-core")))
-        (let ((start (9s-common-test-messages-end))
-              (text (concat ";; -*- mode: " (cdr case) " -*-\n"
-                            (9s-common-test-long-line-text))))
-          (9s-common-test-with-file-buffer (car case) text
-            (should (equal (list (car case)
-                                 (bound-and-true-p so-long-minor-mode)
-                                 (and (string-match-p
-                                       "Warning: .*very long lines"
-                                       (9s-common-test-messages-since start))
-                                      t))
-                           (list (car case) nil t)))))))))
+      (dolist (targets (list (default-value 'so-long-target-modes) nil))
+        (let ((so-long-target-modes targets))
+          (pcase-dolist (`(,file ,mode ,name) 9s-common-test-mode-cases)
+            (dolist (text (9s-common-test-file-local-mode-texts name))
+              (let ((marker (9s-common-test-messages-marker)))
+                (9s-common-test-with-file-buffer file text
+                  (should (equal (list targets file major-mode
+                                       (bound-and-true-p so-long-minor-mode)
+                                       (9s-common-test-warning-since-p marker))
+                                 (list targets file mode nil t))))))))))))
 
 ;; The flag that stops so-long stays in the buffer after `set-auto-mode'.
 ;; A later direct call of the mode must not read it.
 (ert-deftest 9s-mode-common/so-long-inhibit-then-direct-call-reduces ()
   (9s-common-test-with-global-so-long
     (let ((so-long-file-local-mode-function #'so-long-inhibit))
-      (dolist (case '(("long.9sasm" . "9s-asm") ("long.9score" . "9s-core")))
-        (let ((text (concat ";; -*- mode: " (cdr case) " -*-\n"
-                            (9s-common-test-long-line-text))))
-          (9s-common-test-with-file-buffer (car case) text
-            (funcall major-mode)
-            (should (equal (cons (car case)
+      (pcase-dolist (`(,file ,mode ,name) 9s-common-test-mode-cases)
+        (dolist (text (9s-common-test-file-local-mode-texts name))
+          (9s-common-test-with-file-buffer file text
+            (should (equal (list file major-mode
                                  (bound-and-true-p so-long-minor-mode))
-                           (cons (car case) t)))))))))
+                           (list file mode nil)))
+            (funcall major-mode)
+            (should (equal (cons file (bound-and-true-p so-long-minor-mode))
+                           (cons file t)))))))))
 
 (ert-deftest 9s-mode-common/global-so-long-mode-without-target-reduces ()
   (9s-common-test-with-global-so-long
     (let ((so-long-target-modes nil))
-      (dolist (file 9s-common-test-files)
+      (pcase-dolist (`(,file ,mode . ,_) 9s-common-test-mode-cases)
         (9s-common-test-with-file-buffer file (9s-common-test-long-line-text)
-          (should (equal (list file (derived-mode-p 'so-long-mode)
+          (should (equal (list file major-mode
                                (bound-and-true-p so-long-minor-mode))
-                         (list file nil t))))))))
+                         (list file mode t))))))))
 
 (provide '9s-mode-common-test)
 ;;; 9s-mode-common-test.el ends here
