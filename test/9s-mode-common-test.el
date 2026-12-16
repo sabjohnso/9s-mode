@@ -73,5 +73,45 @@ and the second line has two columns of indentation."
       (should (equal (cons mode (9s-test-imenu-names mode text))
                      (cons mode nil))))))
 
+(ert-deftest 9s-mode-common/so-long-revert-gives-back-the-imenu-index ()
+  (dolist (mode 9s-common-test-modes)
+    (let ((text (concat "(defn f () i64)\n(define (g) 1)\n"
+                        (9s-common-test-long-line-text))))
+      (9s-test-with-mode-buffer mode text
+        (so-long-revert)
+        (should (equal (cons mode (null (funcall imenu-create-index-function)))
+                       (cons mode nil)))))))
+
+;;;; Long lines with `global-so-long-mode'
+
+(defmacro 9s-common-test-with-global-so-long (&rest body)
+  "Run BODY with `global-so-long-mode' on, then turn it off.
+The action of so-long also applies to a buffer that no window shows."
+  (declare (indent 0))
+  `(unwind-protect
+       (let ((so-long-invisible-buffer-function nil))
+         (global-so-long-mode 1)
+         ,@body)
+     (global-so-long-mode -1)))
+
+(ert-deftest 9s-mode-common/global-so-long-mode-owns-the-long-lines ()
+  (9s-common-test-with-global-so-long
+    (dolist (mode 9s-common-test-modes)
+      (9s-test-with-mode-buffer mode (9s-common-test-long-line-text)
+        (should (equal (cons mode (bound-and-true-p so-long-minor-mode))
+                       (cons mode nil)))))))
+
+;; The default `so-long-action' changes the major mode to `so-long-mode'.
+(ert-deftest 9s-mode-common/global-so-long-mode-applies-the-user-action ()
+  (9s-common-test-with-global-so-long
+    (dolist (file '("long.9sasm" "long.9score"))
+      (with-temp-buffer
+        (insert (9s-common-test-long-line-text))
+        (setq buffer-file-name (expand-file-name file))
+        (set-auto-mode)
+        (setq buffer-file-name nil)
+        (should (equal (cons file major-mode)
+                       (cons file 'so-long-mode)))))))
+
 (provide '9s-mode-common-test)
 ;;; 9s-mode-common-test.el ends here

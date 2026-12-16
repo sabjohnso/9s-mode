@@ -238,7 +238,7 @@ LANGUAGE is a `9s-language'."
   (setq-local indent-line-function #'9s-mode-common-indent-line)
   (setq-local indent-tabs-mode nil)
   (setq-local imenu-generic-expression (9s-language-imenu language))
-  (when (9s-mode-common--long-lines-p)
+  (when (9s-mode-common--reduce-for-long-lines-p)
     (9s-mode-common--reduce-for-long-lines)))
 
 ;;;; Buffers with long lines
@@ -246,26 +246,35 @@ LANGUAGE is a `9s-language'."
 ;; A very long line, for example in a generated file, makes the
 ;; display, font lock, imenu and other features very slow.  In such a
 ;; buffer the mode keeps the syntax table and the comment commands, and
-;; it turns off the features that scan the line.
+;; it turns off the features that scan the line.  When the user turns
+;; on `global-so-long-mode', the action that the user selects applies,
+;; and the mode does nothing more.
 
-(defun 9s-mode-common--long-lines-p ()
-  "Return non-nil when the current buffer has a line that is too long.
-The predicate is the user option `so-long-predicate'."
-  (funcall so-long-predicate))
+(defun 9s-mode-common--reduce-for-long-lines-p ()
+  "Return non-nil when the mode must reduce its features.
+That is when the current buffer has a line that is too long, and
+`global-so-long-mode' is off.  The predicate for the length is the
+user option `so-long-predicate'."
+  (and (not (bound-and-true-p global-so-long-mode))
+       (funcall so-long-predicate)))
 
 (defun 9s-mode-common--reduce-for-long-lines ()
   "Turn off the features of the mode that are slow on long lines.
 The function `so-long-minor-mode' runs at the end of the hook
 `after-change-major-mode-hook'.  Thus it turns off the global minor
 modes, for example `font-lock-mode', after they turn on."
-  (setq-local imenu-create-index-function #'ignore)
   (add-hook 'after-change-major-mode-hook
             #'9s-mode-common--turn-on-so-long-minor-mode :append :local)
   (message "%s: this buffer has very long lines, thus some features are off"
            major-mode))
 
 (defun 9s-mode-common--turn-on-so-long-minor-mode ()
-  "Turn on `so-long-minor-mode' in the current buffer."
+  "Turn on `so-long-minor-mode' in the current buffer, with no imenu index.
+The imenu setting goes in `so-long-variable-overrides'.  Thus the
+command `so-long-revert' also gives back the imenu index."
+  (setq-local so-long-variable-overrides
+              (cons '(imenu-create-index-function . ignore)
+                    so-long-variable-overrides))
   (so-long-minor-mode 1))
 
 (provide '9s-mode-common)
