@@ -240,7 +240,7 @@ LANGUAGE is a `9s-language'."
   (setq-local indent-line-function #'9s-mode-common-indent-line)
   (setq-local indent-tabs-mode nil)
   (setq-local imenu-generic-expression (9s-language-imenu language))
-  (9s-mode-common--handle-long-lines))
+  (9s-mode-common--handle-long-lines-after-the-hooks))
 
 ;;;; Buffers with long lines
 
@@ -255,6 +255,18 @@ LANGUAGE is a `9s-language'."
 ;; - When the user stops so-long for the file, for example with a
 ;;   file-local mode and `so-long-inhibit', the mode keeps all its
 ;;   features, as the user selected.  It shows a warning in *Messages*.
+;; The decision waits until the mode hooks and the global minor modes
+;; have run.  A mode hook can change the so-long settings of the buffer,
+;; for example `so-long-target-modes', and the global minor modes must
+;; be on before `so-long-minor-mode' can turn them off.
+
+(defun 9s-mode-common--handle-long-lines-after-the-hooks ()
+  "Handle the long lines of the buffer at the end of the mode change.
+The function `9s-mode-common--handle-long-lines' runs at the end of the
+hook `after-change-major-mode-hook'.  Thus it runs after the mode
+hooks, and after the global minor modes turn on."
+  (add-hook 'after-change-major-mode-hook
+            #'9s-mode-common--handle-long-lines :append :local))
 
 (defun 9s-mode-common--handle-long-lines ()
   "Reduce the features of a buffer with long lines, if so-long does not.
@@ -264,6 +276,8 @@ show a warning.  This also applies when the mode is not one of
   (when (funcall so-long-predicate)
     (pcase (9s-mode-common--long-line-owner)
       ('user (9s-mode-common--warn-about-full-features))
+      ;; The action that the user selected for so-long applies.
+      ('so-long nil)
       ('mode (9s-mode-common--reduce-for-long-lines)))))
 
 (defun 9s-mode-common--long-line-owner ()
@@ -296,8 +310,7 @@ is stopped for this file; all features stay on, and Emacs can be slow"
 
 (defun 9s-mode-common--so-long-in-control-p ()
   "Return non-nil when so-long controls the mode of the current buffer.
-The caller must first examine `9s-mode-common--so-long-inhibited-p',
-because this function does not.  That is in two cases:
+That is in two cases:
 - So-long will act on the buffer.  So-long acts only when the function
   `set-auto-mode' selects the mode, and when the mode is one of
   `so-long-target-modes'.  So-long acts through `set-auto-mode' only
@@ -305,6 +318,8 @@ because this function does not.  That is in two cases:
   that mode.
 - So-long starts the mode itself, for example when the command
   `so-long-revert' gives back the original major mode.
+The caller must first examine `9s-mode-common--so-long-inhibited-p',
+because this function does not.
 The variables `so-long--set-auto-mode' and `so-long--calling' are
 internal to so-long, but no public interface gives this information.
 If so-long removes them, this function returns nil, and the mode
@@ -315,12 +330,8 @@ reduces its features itself."
                (derived-mode-p so-long-target-modes)))))
 
 (defun 9s-mode-common--reduce-for-long-lines ()
-  "Turn off the features of the mode that are slow on long lines.
-The function `so-long-minor-mode' runs at the end of the hook
-`after-change-major-mode-hook'.  Thus it turns off the global minor
-modes, for example `font-lock-mode', after they turn on."
-  (add-hook 'after-change-major-mode-hook
-            #'9s-mode-common--turn-on-so-long-minor-mode :append :local)
+  "Turn off the features of the mode that are slow on long lines."
+  (9s-mode-common--turn-on-so-long-minor-mode)
   (message "%s: this buffer has very long lines, thus some features are off"
            major-mode))
 

@@ -228,5 +228,27 @@ A marker stays at the same text when Emacs deletes old lines."
                                (bound-and-true-p so-long-minor-mode))
                          (list file mode t))))))))
 
+;; The manual of so-long tells the user to set `so-long-target-modes'
+;; to nil in a mode hook to exclude a mode.  Mode hooks run after the
+;; body of the mode.
+(defun 9s-common-test-exclude-from-so-long ()
+  "Exclude the mode of the current buffer from so-long."
+  (setq-local so-long-target-modes nil))
+
+(ert-deftest 9s-mode-common/mode-hook-exclusion-from-so-long-reduces ()
+  (9s-common-test-with-global-so-long
+    (pcase-dolist (`(,file ,mode . ,_) 9s-common-test-mode-cases)
+      (let ((hook (intern (format "%s-hook" mode))))
+        (add-hook hook #'9s-common-test-exclude-from-so-long)
+        (unwind-protect
+            (9s-common-test-with-file-buffer file
+                (concat "(defn f () i64)\n(define (g) 1)\n"
+                        (9s-common-test-long-line-text))
+              (should (equal (list file major-mode
+                                   (bound-and-true-p so-long-minor-mode)
+                                   (funcall imenu-create-index-function))
+                             (list file mode t nil))))
+          (remove-hook hook #'9s-common-test-exclude-from-so-long))))))
+
 (provide '9s-mode-common-test)
 ;;; 9s-mode-common-test.el ends here
