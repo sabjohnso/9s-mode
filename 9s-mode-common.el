@@ -246,17 +246,35 @@ LANGUAGE is a `9s-language'."
 ;; A very long line, for example in a generated file, makes the
 ;; display, font lock, imenu and other features very slow.  In such a
 ;; buffer the mode keeps the syntax table and the comment commands, and
-;; it turns off the features that scan the line.  When the user turns
-;; on `global-so-long-mode', the action that the user selects applies,
-;; and the mode does nothing more.
+;; it turns off the features that scan the line.  When so-long itself
+;; controls the buffer, the action that the user selects applies, and
+;; the mode does nothing more.
 
 (defun 9s-mode-common--reduce-for-long-lines-p ()
   "Return non-nil when the mode must reduce its features.
 That is when the current buffer has a line that is too long, and
-`global-so-long-mode' is off.  The predicate for the length is the
-user option `so-long-predicate'."
-  (and (not (bound-and-true-p global-so-long-mode))
+so-long does not control the buffer.  The predicate for the length is
+the user option `so-long-predicate'."
+  (and (not (9s-mode-common--so-long-in-control-p))
        (funcall so-long-predicate)))
+
+(defun 9s-mode-common--so-long-in-control-p ()
+  "Return non-nil when so-long controls the mode of the current buffer.
+That is in two cases:
+- So-long will act on the buffer.  So-long acts only when
+  `global-so-long-mode' is on, when the function `set-auto-mode'
+  selects the mode, and when the mode is one of `so-long-target-modes'.
+- So-long starts the mode itself, for example when the command
+  `so-long-revert' gives back the original major mode.
+The variables `so-long--set-auto-mode' and `so-long--calling' are
+internal to so-long, but no public interface gives this information.
+If so-long removes them, this function returns nil, and the mode
+reduces its features itself."
+  (or (bound-and-true-p so-long--calling)
+      (and (bound-and-true-p global-so-long-mode)
+           (bound-and-true-p so-long--set-auto-mode)
+           (or (eq so-long-target-modes t)
+               (apply #'derived-mode-p so-long-target-modes)))))
 
 (defun 9s-mode-common--reduce-for-long-lines ()
   "Turn off the features of the mode that are slow on long lines.
