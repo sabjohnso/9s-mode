@@ -1,6 +1,6 @@
 EMACS ?= emacs
 TESTS := $(wildcard test/*-test.el)
-SOURCES := 9s-mode-common.el 9s-core-mode.el 9s-asm-mode.el
+SOURCES := 9s-mode-common.el 9s-core-mode.el 9s-asm-mode.el 9s.el
 
 .PHONY: test compile clean
 
